@@ -1,0 +1,22 @@
+# Converts OpenAI's Whisper large-v3 (MIT) to CTranslate2 8-bit and publishes the files the Windows app downloads.
+name: Publish compact voice model
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  publish:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env: { PYTHONUTF8: '1', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q ctranslate2==4.8.5 faster-whisper==1.2.1 transformers torch --extra-index-url https://download.pytorch.org/whl/cpu
+      - shell: pwsh
+        run: |
+          ct2-transformers-converter --model openai/whisper-large-v3 --revision 06f233fe06e710322aca913c1bc4249a0d71fce1 --output_dir voice --copy_files tokenizer.json preprocessor_config.json --quantization int8
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python -c "from faster_whisper import WhisperModel; WhisperModel('voice', device='cpu', compute_type='int8'); print('loads')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem voice | ForEach-Object { "FILE $($_.Name) $($_.Length) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }
+          $f = (Get-ChildItem voice -File).FullName
+          gh release create voice-model-1 -R $env:GITHUB_REPOSITORY --prerelease --latest=false --title 'Voice model for Windows' --notes 'Whisper large-v3 by OpenAI (MIT), converted to CTranslate2 8-bit. Downloaded by EditWithChat; nothing to install here.' $f
