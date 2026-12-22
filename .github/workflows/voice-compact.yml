@@ -1,0 +1,14 @@
+name: Voice model compact form
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  compact:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env: { PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q faster-whisper==1.2.1 ctranslate2==4.8.5 soundfile transformers torch --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python windows-test/voice-compact.py
