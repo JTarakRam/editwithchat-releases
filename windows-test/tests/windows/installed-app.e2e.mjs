@@ -268,7 +268,9 @@ try {
     if (!srtText.includes('Edited on Windows')) throw new Error(`Edited caption missing from SRT:\n${srtText.slice(0, 400)}`)
   })
   if (process.env.EWC_E2E_HINDI) await step('Hindi speech on Auto gives readable English captions', async () => {
-    const p = await rf('projectCreate', { name: 'Hindi', styleId: 'tool-showcase', rawFiles: [process.env.EWC_E2E_HINDI], assetFiles: [], brief: '', targetLengthSec: null })
+    const clip = path.join(projectsDir, 'हिन्दी.mp4') // (the app only takes files from its own folders or the file picker)
+    fs.copyFileSync(process.env.EWC_E2E_HINDI, clip)
+    const p = await rf('projectCreate', { name: 'Hindi', styleId: 'tool-showcase', rawFiles: [clip], assetFiles: [], brief: '', targetLengthSec: null })
     await rf('agentSend', p.id, 'Start editing.', [])
     await waitFor('the Hindi cut', async () => (await rf('projectVersions', p.id)).length && !(await rf('agentRunning', p.id)), 15 * 60_000, 3000)
     const t = JSON.parse(fs.readFileSync(path.join((await rf('projectGet', p.id)).dir, 'work', 'transcript.json'), 'utf8'))
