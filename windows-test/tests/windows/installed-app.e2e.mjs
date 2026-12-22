@@ -182,7 +182,8 @@ try {
   })
   await step('motion graphics render', async () => {
     const dir = path.join(tmp, 'motion')
-    fs.cpSync(path.join(import.meta.dirname, 'motion'), dir, { recursive: true })
+    fs.mkdirSync(dir) // (not cpSync: older Node mangles non-English folder names on Windows)
+    fs.writeFileSync(path.join(dir, 'index.html'), fs.readFileSync(path.join(import.meta.dirname, 'motion', 'index.html')))
     const tools = path.join(home, 'tools')
     const env = { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE, LOCALAPPDATA: process.env.LOCALAPPDATA, APPDATA: process.env.APPDATA, PATH: [path.join(tools, 'node'), path.join(tools, 'ffmpeg', 'bin'), path.join(process.env.SystemRoot, 'System32')].join(';'), HYPERFRAMES_BROWSER_PATH: path.join(tools, 'hyperframes-chrome', 'chrome-headless-shell.exe'), HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_NO_UPDATE_CHECK: '1' }
     const pkg = path.join(tools, 'hyperframes', 'node_modules', 'hyperframes')
