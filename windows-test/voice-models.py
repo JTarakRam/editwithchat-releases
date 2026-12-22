@@ -2,7 +2,7 @@
 import csv, io, json, re, sys, tarfile, time, unicodedata, urllib.request
 import numpy as np, soundfile as sf
 from faster_whisper import WhisperModel
-repo, revision, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+repo, revision, n, only = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 base = "https://huggingface.co/datasets/google/fleurs/resolve/main/data"
 def norm(s): return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in s.lower()).split())
 def dist(a, b):
@@ -16,9 +16,10 @@ path = download_model(repo, revision=revision)
 t = time.time(); model = WhisperModel(path, device="cpu", compute_type="int8"); load = time.time() - t
 out = {"repo": repo, "load": load, "langs": {}}
 for code, lang in (("te_in", "te"), ("hi_in", "hi"), ("en_us", "en")):
+    if lang != only: continue
     rows = {r[1]: r[3] for r in csv.reader(io.StringIO(urllib.request.urlopen(f"{base}/{code}/dev.tsv").read().decode()), delimiter="\t", quoting=csv.QUOTE_NONE)}
     clips, sec, spent, ce, cn, we, wn, right = [], 0, 0, 0, 0, 0, 0, 0
-    with tarfile.open(fileobj=urllib.request.urlopen(f"{base}/{code}/audio/dev.tar.gz"), mode="r|gz") as tar:
+    with tarfile.open(urllib.request.urlretrieve(f"{base}/{code}/audio/dev.tar.gz", "dev.tar.gz")[0], mode="r:gz") as tar:
         for m in tar:
             name = m.name.split("/")[-1]
             if name not in rows: continue
