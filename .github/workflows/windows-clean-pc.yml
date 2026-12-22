@@ -1,0 +1,47 @@
+# Installs a pre-release the way a customer does, on a Windows PC with no Git, Python, Node or Claude, and runs the
+# whole first-run setup with the real downloads. Payments and Claude's editing decisions are stand-ins.
+name: Windows clean PC
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: Release tag to test, required: true }
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test tools
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --locked --quiet
+          New-Item -ItemType Directory -Force C:\t, C:\out | Out-Null
+          Copy-Item (Get-Command node).Source C:\t\node.exe
+          Copy-Item "$env:USERPROFILE\.cargo\bin\tauri-driver.exe" C:\t\
+          Copy-Item "$env:EDGEWEBDRIVER\msedgedriver.exe" C:\t\
+      - name: Install the app
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download '${{ inputs.tag }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\setup.exe
+          Start-Process C:\t\setup.exe -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\EditWithChat" | Select-Object Name, Length
+      - name: Run it on a bare PC
+        shell: powershell
+        run: |
+          & C:\Windows\System32\tar.exe --version
+          Rename-Item 'C:\Program Files\Git' 'Git-hidden'
+          $env:PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0'
+          foreach ($t in 'git','bash','python','node','npm','claude','bzip2') { if (Get-Command $t -ErrorAction SilentlyContinue) { "present: $t $((Get-Command $t).Source)" } else { "absent: $t" } }
+          $env:EWC_E2E_CLIP = "$PWD\windows-test\clip.mp4"
+          & C:\t\node.exe windows-test\tests\windows\installed-app.e2e.mjs --app "$env:LOCALAPPDATA\EditWithChat\editwithchat.exe" --driver C:\t\tauri-driver.exe --edge-driver C:\t\msedgedriver.exe --out C:\out
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'result-${{ matrix.os }}', path: 'C:\out', if-no-files-found: ignore }
