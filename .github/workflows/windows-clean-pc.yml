@@ -24,7 +24,6 @@ jobs:
           New-Item -ItemType Directory -Force C:\t, C:\out | Out-Null
           Copy-Item (Get-Command node).Source C:\t\node.exe
           Copy-Item "$env:USERPROFILE\.cargo\bin\tauri-driver.exe" C:\t\
-          Copy-Item "$env:EDGEWEBDRIVER\msedgedriver.exe" C:\t\
       - name: Install the app
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -32,6 +31,27 @@ jobs:
           gh release download '${{ inputs.tag }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\setup.exe
           Start-Process C:\t\setup.exe -ArgumentList '/S' -Wait
           Get-ChildItem "$env:LOCALAPPDATA\EditWithChat" | Select-Object Name, Length
+      - name: Driver for the installed WebView2, and a plain launch
+        shell: pwsh
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $v = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients', 'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients', 'HKCU:\Software\Microsoft\EdgeUpdate\Clients' | ForEach-Object { (Get-ItemProperty "$_\$id" -ErrorAction SilentlyContinue).pv } | Where-Object { $_ } | Select-Object -First 1
+          "WebView2 $v"
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Select-Object Name
+          curl.exe -sfL -o C:\t\d.zip "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip"
+          if (Test-Path C:\t\d.zip) { Expand-Archive C:\t\d.zip C:\t\d -Force; Copy-Item C:\t\d\msedgedriver.exe C:\t\ } else { 'no matching driver, using the runner one'; Copy-Item "$env:EDGEWEBDRIVER\msedgedriver.exe" C:\t\ }
+          C:\t\msedgedriver.exe --version
+          $p = Start-Process "$env:LOCALAPPDATA\EditWithChat\editwithchat.exe" -PassThru
+          Start-Sleep 25
+          "running: $(-not $p.HasExited) exit: $($p.ExitCode)"
+          Get-Process msedgewebview2, node -ErrorAction SilentlyContinue | Select-Object Name, Id, Path
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save('C:\out\00-plain-launch.png')
+          Get-Content "$env:LOCALAPPDATA\EditWithChat\logs\reelforge.log" -Tail 20 -ErrorAction SilentlyContinue
+          Stop-Process $p -Force -ErrorAction SilentlyContinue; Start-Sleep 3
       - name: Run it on a bare PC
         shell: powershell
         run: |
