@@ -1,0 +1,22 @@
+name: Voice model comparison
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: large-v3, repo: Systran/faster-whisper-large-v3, rev: edaa852ec7e145841d8ffdb056a99866b5f0a478 }
+          - { name: turbo, repo: mobiuslabsgmbh/faster-whisper-large-v3-turbo, rev: 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf }
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q faster-whisper==1.2.1 ctranslate2==4.8.5 soundfile
+      - run: python windows-test/voice-models.py ${{ matrix.repo }} ${{ matrix.rev }} 15
+      - uses: actions/upload-artifact@v4
+        with: { name: 'voice-${{ matrix.name }}', path: result.json }
