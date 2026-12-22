@@ -267,6 +267,17 @@ try {
     const srtText = fs.readFileSync(result.srtFile, 'utf8')
     if (!srtText.includes('Edited on Windows')) throw new Error(`Edited caption missing from SRT:\n${srtText.slice(0, 400)}`)
   })
+  if (process.env.EWC_E2E_HINDI) await step('Hindi speech on Auto gives readable English captions', async () => {
+    const p = await rf('projectCreate', { name: 'Hindi', styleId: 'tool-showcase', rawFiles: [process.env.EWC_E2E_HINDI], assetFiles: [], brief: '', targetLengthSec: null })
+    await rf('agentSend', p.id, 'Start editing.', [])
+    await waitFor('the Hindi cut', async () => (await rf('projectVersions', p.id)).length && !(await rf('agentRunning', p.id)), 15 * 60_000, 3000)
+    const t = JSON.parse(fs.readFileSync(path.join((await rf('projectGet', p.id)).dir, 'work', 'transcript.json'), 'utf8'))
+    const text = t.words.map(w => w.word).join(' ')
+    report.hindi = { spoken: t.spoken, text }
+    console.log(`  heard ${t.spoken}: ${text}`)
+    if (!t.spoken || t.spoken === 'en') throw new Error(`language heard: ${t.spoken}`)
+    if (!/video/i.test(text) || !/caption/i.test(text) || !/three|3/i.test(text) || [...text].some(c => c > '\u024f' && !/[\u2000-\u206f]/.test(c))) throw new Error(`not readable English: ${text}`)
+  })
   await step('trash / delete a project cleanly', async () => {
     const scratch = await rf('projectCreate', { name: 'Scratch to delete', styleId: 'tool-showcase', rawFiles: [fixture], assetFiles: [], brief: '', targetLengthSec: null })
     await rf('projectDelete', scratch.id)

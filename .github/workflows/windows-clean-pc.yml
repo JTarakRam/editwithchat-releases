@@ -60,6 +60,7 @@ jobs:
           $env:PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0'
           foreach ($t in 'git','bash','python','node','npm','claude','bzip2') { if (Get-Command $t -ErrorAction SilentlyContinue) { "present: $t $((Get-Command $t).Source)" } else { "absent: $t" } }
           $env:EWC_E2E_CLIP = "$PWD\windows-test\clip.mp4"
+          $env:EWC_E2E_HINDI = "$PWD\windows-test\hindi.mp4"
           if ('${{ matrix.os }}' -eq 'windows-2025') {
             # this WebView2 refuses the test driver: same install, driven through the app's background service
             $a = "$env:LOCALAPPDATA\EditWithChat"
