@@ -9,7 +9,7 @@ base = "https://huggingface.co/datasets/google/fleurs/resolve/main/data"
 def rows(c, split): return list(csv.reader(io.StringIO(urllib.request.urlopen(f"{base}/{c}/{split}.tsv").read().decode()), delimiter="\t", quoting=csv.QUOTE_NONE))
 english = {r[0]: r[2] for s in ("train", "dev", "test") for r in rows("en_us", s)}
 source = {r[1]: r[0] for r in rows(code, "dev") if r[0] in english}
-model = WhisperModel(download_model(repo, revision=revision), device="cpu", compute_type="int8")
+model = WhisperModel(repo if revision == 'local' else download_model(repo, revision=revision), device="cpu", compute_type="int8")
 items, seen, sec, spent = [], set(), 0, 0
 with tarfile.open(urllib.request.urlretrieve(f"{base}/{code}/audio/dev.tar.gz", "dev.tar.gz")[0], mode="r:gz") as tar:
     for m in tar:

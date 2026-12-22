@@ -1,0 +1,20 @@
+name: Published voice model check
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [te_in, hi_in]
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env: { PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q faster-whisper==1.2.1 ctranslate2==4.8.5 soundfile sacrebleu
+      - run: gh release download voice-model-1 -R ${{ github.repository }} -D voice
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: python windows-test/voice-translate.py voice local 15 ${{ matrix.lang }}
