@@ -1,0 +1,82 @@
+# Does the app open on a PC with a problem? Breaks the public version first, installs the new one over it, and looks again.
+name: Windows startup
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: Release tag to test, required: true }
+      before: { description: Version customers have now, required: true, default: v1.8.3 }
+permissions:
+  contents: read
+jobs:
+  startup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installers
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          New-Item -ItemType Directory -Force C:\t, C:\out | Out-Null
+          gh release download '${{ inputs.before }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\old.exe
+          gh release download '${{ inputs.tag }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\new.exe
+      - name: Broken with the old version, opens after installing the new one over it
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $a = "$env:LOCALAPPDATA\EditWithChat"
+          function Look($name, $wait) {
+            $p = Start-Process "$a\editwithchat.exe" -PassThru
+            Start-Sleep $wait
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("C:\out\$name.png")
+            # the background service only stays when it started
+            $up = [bool](Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$a\*" })
+            Get-Process editwithchat, node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$a\*" } | Stop-Process -Force
+            Start-Sleep 3
+            Write-Host "$name : service running = $up"
+            return $up
+          }
+          Start-Process C:\t\old.exe -ArgumentList '/S' -Wait
+          $r = [ordered]@{}
+          $r.old_healthy = Look 'old-1-healthy' 20
+          Remove-Item "$a\reelforge.db*" -Force
+          Set-Content "$a\reelforge.db" ('garbage' * 3000)
+          $r.old_damaged_db = Look 'old-2-damaged-database' 75
+          Start-Process C:\t\new.exe -ArgumentList '/S' -Wait
+          $r.new_damaged_db = Look 'new-2-damaged-database' 20
+          $r.new_again = Look 'new-3-second-start' 15
+          # Windows' ransomware protection, where the runner has it
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
+            Set-MpPreference -EnableControlledFolderAccess Enabled -ErrorAction Stop
+            Add-MpPreference -ControlledFolderAccessProtectedFolders "$env:USERPROFILE\Videos" -ErrorAction Stop
+            Start-Sleep 5
+            Write-Host "controlled folder access: $((Get-MpPreference).EnableControlledFolderAccess), realtime: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
+            Remove-Item "$env:USERPROFILE\Videos\EditWithChat" -Recurse -Force -ErrorAction SilentlyContinue
+            $r.new_ransomware_protection = Look 'new-4-ransomware-protection' 45
+            Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 30 -ErrorAction SilentlyContinue | Where-Object Id -In 1123, 1127 | Select-Object -First 4 | Format-List TimeCreated, Message
+          } catch { Write-Host "ransomware protection not available here: $_" }
+          Set-MpPreference -EnableControlledFolderAccess Disabled -ErrorAction SilentlyContinue
+          Get-Content "$a\logs\reelforge.log" -Tail 40
+          Copy-Item "$a\logs\reelforge.log" C:\out -ErrorAction SilentlyContinue
+          Copy-Item "$a\crashes" C:\out -Recurse -ErrorAction SilentlyContinue
+          $r | Format-Table | Out-String | Write-Host
+          $bad = $r.Keys | Where-Object { $_ -like 'new_*' -and -not $r[$_] }
+          if ($bad) { throw "did not open: $bad" }
+      - name: Real Windows locks and permissions
+        if: always()
+        shell: pwsh
+        run: |
+          $a = "$env:LOCALAPPDATA\EditWithChat"
+          & "$a\node.exe" windows-test\tests\windows\startup.mjs "$a\node.exe" "$a\sidecar\index.cjs" "$a\app-resources" C:\work
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'startup-${{ matrix.os }}', path: 'C:\out', if-no-files-found: ignore }
