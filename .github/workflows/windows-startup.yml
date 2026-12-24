@@ -22,7 +22,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           New-Item -ItemType Directory -Force C:\t, C:\out | Out-Null
-          gh release download '${{ inputs.before }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\old.exe
+          gh release download '${{ inputs.before }}' -R $env:GITHUB_REPOSITORY -p '*.exe' -O C:\t\old.exe
           gh release download '${{ inputs.tag }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\new.exe
       - name: Broken with the old version, opens after installing the new one over it
         shell: pwsh
