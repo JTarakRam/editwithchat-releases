@@ -1,0 +1,69 @@
+// The new graphics with an installed app's own tools: captions in the picked font, clear and split graphics drawn by
+// HyperFrames, and the export. Fails when a graphic is missing, hides the video behind black, or a font is a stand-in.
+//   node tests/windows/graphics.mjs <app data folder> <app resources folder> <clip.mp4> <empty work folder>
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+const [home, resources, clip, work] = process.argv.slice(2).map((p) => path.resolve(p))
+const win = process.platform === 'win32'
+const bin = path.join(home, 'tools', 'bin')
+const python = path.join(home, 'python', 'venvs', 'helpers', win ? 'Scripts/python.exe' : 'bin/python3')
+const dir = path.join(work, 'My reel తారక్')
+for (const d of ['raw', 'work', '.claude']) fs.mkdirSync(path.join(dir, d), { recursive: true })
+fs.copyFileSync(clip, path.join(dir, 'raw', 'clip.mp4'))
+const chrome = path.join(home, 'tools', 'hyperframes-chrome', 'chrome-headless-shell.exe')
+const env = { ...process.env, PATH: [bin, process.env.PATH].join(path.delimiter), PYTHONUTF8: '1', RF_PYTHON: python, RF_PROJECT_DIR: dir, RF_APP_SUPPORT: home, RF_FONTS_DIR: path.join(home, 'assets', 'fonts'), RF_SFX_DIR: path.join(home, 'assets', 'sfx'),
+  HYPERFRAMES_CONFIG_DIR: path.join(home, 'tools/hyperframes/home'), HYPERFRAMES_MEDIA_HOME: path.join(home, 'tools/hyperframes/media'), HYPERFRAMES_FONT_CACHE_DIR: path.join(home, 'tools/hyperframes/fonts'), HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_NO_UPDATE_CHECK: '1', HYPERFRAMES_SKIP_SKILLS: '1', ...(fs.existsSync(chrome) ? { HYPERFRAMES_BROWSER_PATH: chrome } : {}) }
+if (win) for (const k of Object.keys(env)) if (k !== 'PATH' && k.toUpperCase() === 'PATH') delete env[k]
+const problems = []
+const rf = (...args) => {
+  const t = Date.now()
+  const r = spawnSync(python, [path.join(resources, 'helpers', 'rf.py'), ...args], { env, cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26 })
+  console.log(`rf ${args.join(' ')} → ${r.status} (${((Date.now() - t) / 1000).toFixed(1)}s) ${(r.status ? r.stderr : r.stdout).trim().slice(-600)}`)
+  if (r.status) problems.push(`rf ${args[0]} failed`)
+  return r.status ? null : JSON.parse(r.stdout.trim().split('\n').pop())
+}
+const put = (f, j) => fs.writeFileSync(path.join(dir, f), JSON.stringify(j))
+const ff = (...args) => spawnSync(path.join(bin, win ? 'ffmpeg.exe' : 'ffmpeg'), args, { cwd: dir, env, encoding: 'buffer', maxBuffer: 1 << 28 })
+
+put('work/brief.json', { platform: 'instagram-reels', aspect: '9:16' })
+put('.claude/style.json', { captions: { font: 'Montserrat', size: 98, weight: 'black', highlight: '#FFD60A', soft: true, emphasis: true, reveal: true, max_words: 3, animation: 'pop' } })
+rf('ingest')
+const words = 'so 73 percent of people leave and this is what you do instead of that every day'.split(' ').map((word, i) => ({ word, start: i * 0.35, end: i * 0.35 + 0.3, i }))
+put('work/transcript_cut.json', { words })
+const src = JSON.parse(spawnSync(path.join(bin, win ? 'ffprobe.exe' : 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', 'work/source.mp4'], { cwd: dir, env, encoding: 'utf8' }).stdout)
+const kept = Number(src.format.duration)
+put('work/cut_map.json', { segments: [{ start: 0, end: kept }], kept })
+fs.copyFileSync(path.join(dir, 'work/source.mp4'), path.join(dir, 'work/cut.mp4'))
+rf('face', '0.3,0.2,0.4,0.25')
+rf('captions')
+rf('timeline', 'init')
+put('work/graphics.json', [{ type: 'stat', text: '73%', label: 'of people leave', on: '73 percent', dur: 1.4 }, { type: 'compare', left: ['Before', 'Two hours'], right: ['After', 'Ten minutes'], at: 2.6, dur: 1.6 }])
+const made = rf('graphic', 'batch', 'work/graphics.json')
+rf('grade')
+rf('render', '--note', 'test')
+
+/** Average colour of a part of the exported frame (fractions of the frame). */
+const colour = (file, t, [x, y, w, h]) => [...ff('-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=1:1:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-').stdout]
+const draft = 'renders/.draft/draft.mp4'
+if (made) {
+  const [stat, compare] = made.graphics
+  if (win !== stat.file.endsWith('.webm')) problems.push(`wrong kind of file for this computer: ${stat.file}`)
+  // the clear graphic leaves the picture above it as it was
+  const t = stat.start + 0.9
+  const [shown, before] = [colour(draft, t, [0.05, 0.02, 0.9, 0.1]), colour('work/source.mp4', t, [0.05, 0.02, 0.9, 0.1])]
+  console.log('behind the graphic', shown, 'footage', before)
+  if (shown.length !== 3 || shown.some((v, i) => Math.abs(v - before[i]) > 40)) problems.push('the video is hidden behind the graphic')
+  // the winning side of the comparison is the accent yellow
+  const yellow = colour(draft, compare.start + 1.3, [0.66, 0.2, 0.2, 0.02])
+  console.log('accent', yellow)
+  if (!(yellow[0] > 150 && yellow[1] > 130 && yellow[2] < 120)) problems.push('the comparison was not drawn')
+}
+const font = ff('-v', 'verbose', '-f', 'lavfi', '-i', 'color=s=1080x1920:d=0.2', '-vf', 'ass=work/captions.ass:fontsdir=work/.fonts', '-frames:v', '1', '-f', 'null', '-').stderr.toString()
+const picked = [...font.matchAll(/fontselect: \(Montserrat.*?\) -> ([^,]+)/g)].map((m) => m[1])
+console.log('caption font', picked)
+if (!picked.length || !picked.every((f) => /Montserrat/.test(f))) problems.push('captions are not in the picked font')
+fs.mkdirSync(path.join(work, 'frames'), { recursive: true })
+for (const t of [1.2, 2.3, 3.9]) ff('-y', '-v', 'error', '-ss', String(t), '-i', draft, '-frames:v', '1', '-vf', 'scale=360:-2', path.join(work, 'frames', `${t}.jpg`))
+console.log(problems.length ? 'GRAPHICS FAILED ' + problems.join(' | ') : 'GRAPHICS PASSED')
+process.exit(problems.length ? 1 : 0)

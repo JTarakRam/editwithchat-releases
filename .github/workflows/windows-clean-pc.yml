@@ -67,6 +67,11 @@ jobs:
             & C:\t\node.exe windows-test\tests\windows\first-run.mjs "$a\node.exe" "$a\sidecar\index.cjs" "$a\app-resources" C:\work
             $code = $LASTEXITCODE
             Copy-Item 'C:\work\App Data*\logs\reelforge.log' C:\out -ErrorAction SilentlyContinue
+            # the graphics kit with the tools that setup just installed
+            $data = (Get-Item 'C:\work\App Data*').FullName
+            & C:\t\node.exe windows-test\tests\windows\graphics.mjs $data "$a\app-resources" windows-test\clip.mp4 C:\gfx
+            if ($LASTEXITCODE -ne 0) { $code = 1 }
+            Copy-Item 'C:\gfx\frames' C:\out -Recurse -ErrorAction SilentlyContinue
             exit $code
           }
           & C:\t\node.exe windows-test\tests\windows\installed-app.e2e.mjs --app "$env:LOCALAPPDATA\EditWithChat\editwithchat.exe" --driver C:\t\tauri-driver.exe --edge-driver C:\t\msedgedriver.exe --out C:\out
