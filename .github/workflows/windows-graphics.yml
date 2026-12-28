@@ -1,0 +1,58 @@
+# Installs a pre-release the way a customer does, on a Windows PC with no Git, Python, Node or Claude, and runs the
+# whole first-run setup with the real downloads. Payments and Claude's editing decisions are stand-ins.
+name: Windows graphics
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: Release tag to test, required: true }
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test tools
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\t, C:\out | Out-Null
+          Copy-Item (Get-Command node).Source C:\t\node.exe
+      - name: Install the app
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download '${{ inputs.tag }}' -R $env:GITHUB_REPOSITORY -p '*setup.exe' -O C:\t\setup.exe
+          Start-Process C:\t\setup.exe -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\EditWithChat" | Select-Object Name, Length
+      - name: Run it on a bare PC
+        shell: powershell
+        run: |
+          & C:\Windows\System32\tar.exe --version
+          Rename-Item 'C:\Program Files\Git' 'Git-hidden'
+          $env:PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0'
+          foreach ($t in 'git','bash','python','node','npm','claude','bzip2') { if (Get-Command $t -ErrorAction SilentlyContinue) { "present: $t $((Get-Command $t).Source)" } else { "absent: $t" } }
+          $env:EWC_E2E_CLIP = "$PWD\windows-test\clip.mp4"
+          $env:EWC_E2E_HINDI = "$PWD\windows-test\hindi.mp4"
+          if ('${{ matrix.os }}' -eq 'windows-2025') {
+            # this WebView2 refuses the test driver: same install, driven through the app's background service
+            $a = "$env:LOCALAPPDATA\EditWithChat"
+            & C:\t\node.exe windows-test\tests\windows\first-run.mjs "$a\node.exe" "$a\sidecar\index.cjs" "$a\app-resources" C:\work
+            $code = $LASTEXITCODE
+            Copy-Item 'C:\work\App Data*\logs\reelforge.log' C:\out -ErrorAction SilentlyContinue
+            # the graphics kit with the tools that setup just installed
+            $data = (Get-Item 'C:\work\App Data*').FullName
+            & C:\t\node.exe windows-test\tests\windows\graphics.mjs $data "$a\app-resources" windows-test\clip.mp4 C:\gfx
+            if ($LASTEXITCODE -ne 0) { $code = 1 }
+            Copy-Item 'C:\gfx\frames' C:\out -Recurse -ErrorAction SilentlyContinue
+            exit $code
+          }
+          & C:\t\node.exe windows-test\tests\windows\installed-app.e2e.mjs --app "$env:LOCALAPPDATA\EditWithChat\editwithchat.exe" --driver C:\t\tauri-driver.exe --edge-driver C:\t\msedgedriver.exe --out C:\out
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'result-${{ matrix.os }}', path: 'C:\out', if-no-files-found: ignore }

@@ -12,26 +12,30 @@ const dir = path.join(work, 'My reel తారక్')
 for (const d of ['raw', 'work', '.claude']) fs.mkdirSync(path.join(dir, d), { recursive: true })
 fs.copyFileSync(clip, path.join(dir, 'raw', 'clip.mp4'))
 const chrome = path.join(home, 'tools', 'hyperframes-chrome', 'chrome-headless-shell.exe')
-const env = { ...process.env, PATH: [bin, process.env.PATH].join(path.delimiter), PYTHONUTF8: '1', RF_PYTHON: python, RF_PROJECT_DIR: dir, RF_APP_SUPPORT: home, RF_FONTS_DIR: path.join(home, 'assets', 'fonts'), RF_SFX_DIR: path.join(home, 'assets', 'sfx'),
+// Windows has no shortcuts in tools/bin: the app puts every tool's own folder on the path (manager.ts toolEnv)
+const manifest = JSON.parse(fs.readFileSync(path.join(resources, 'manifest', win ? 'windows-x64.json' : 'components.json'), 'utf8'))
+const dirs = [bin, ...manifest.components.filter((c) => !c.unsupported).flatMap((c) => Object.values(c.links).map((rel) => path.dirname(path.join(home, rel)))), path.join(home, win ? 'tools/node' : 'tools/node/bin')]
+const env = { ...process.env, PATH: [...new Set(dirs), process.env.PATH].join(path.delimiter), PYTHONUTF8: '1', RF_PYTHON: python, RF_PROJECT_DIR: dir, RF_APP_SUPPORT: home, RF_FONTS_DIR: path.join(home, 'assets', 'fonts'), RF_SFX_DIR: path.join(home, 'assets', 'sfx'),
   HYPERFRAMES_CONFIG_DIR: path.join(home, 'tools/hyperframes/home'), HYPERFRAMES_MEDIA_HOME: path.join(home, 'tools/hyperframes/media'), HYPERFRAMES_FONT_CACHE_DIR: path.join(home, 'tools/hyperframes/fonts'), HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_NO_UPDATE_CHECK: '1', HYPERFRAMES_SKIP_SKILLS: '1', ...(fs.existsSync(chrome) ? { HYPERFRAMES_BROWSER_PATH: chrome } : {}) }
 if (win) for (const k of Object.keys(env)) if (k !== 'PATH' && k.toUpperCase() === 'PATH') delete env[k]
 const problems = []
 const rf = (...args) => {
   const t = Date.now()
   const r = spawnSync(python, [path.join(resources, 'helpers', 'rf.py'), ...args], { env, cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26 })
-  console.log(`rf ${args.join(' ')} → ${r.status} (${((Date.now() - t) / 1000).toFixed(1)}s) ${(r.status ? r.stderr : r.stdout).trim().slice(-600)}`)
+  console.log(`rf ${args.join(' ')} → ${r.status} (${((Date.now() - t) / 1000).toFixed(1)}s) ${(r.status ? r.stderr : r.stdout).trim().slice(r.status ? -2500 : -600)}`)
   if (r.status) problems.push(`rf ${args[0]} failed`)
   return r.status ? null : JSON.parse(r.stdout.trim().split('\n').pop())
 }
 const put = (f, j) => fs.writeFileSync(path.join(dir, f), JSON.stringify(j))
-const ff = (...args) => spawnSync(path.join(bin, win ? 'ffmpeg.exe' : 'ffmpeg'), args, { cwd: dir, env, encoding: 'buffer', maxBuffer: 1 << 28 })
+const tool = (name) => (win ? path.join(home, 'tools/ffmpeg/bin', `${name}.exe`) : path.join(bin, name))
+const ff = (...args) => spawnSync(tool('ffmpeg'), args, { cwd: dir, env, encoding: 'buffer', maxBuffer: 1 << 28 })
 
 put('work/brief.json', { platform: 'instagram-reels', aspect: '9:16' })
 put('.claude/style.json', { captions: { font: 'Montserrat', size: 98, weight: 'black', highlight: '#FFD60A', soft: true, emphasis: true, reveal: true, max_words: 3, animation: 'pop' } })
-rf('ingest')
+if (!rf('ingest')) process.exit(1)
 const words = 'so 73 percent of people leave and this is what you do instead of that every day'.split(' ').map((word, i) => ({ word, start: i * 0.35, end: i * 0.35 + 0.3, i }))
 put('work/transcript_cut.json', { words })
-const src = JSON.parse(spawnSync(path.join(bin, win ? 'ffprobe.exe' : 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', 'work/source.mp4'], { cwd: dir, env, encoding: 'utf8' }).stdout)
+const src = JSON.parse(spawnSync(tool('ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', 'work/source.mp4'], { cwd: dir, env, encoding: 'utf8' }).stdout)
 const kept = Number(src.format.duration)
 put('work/cut_map.json', { segments: [{ start: 0, end: kept }], kept })
 fs.copyFileSync(path.join(dir, 'work/source.mp4'), path.join(dir, 'work/cut.mp4'))
