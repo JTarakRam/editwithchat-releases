@@ -4,7 +4,9 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-const [home, resources, clip, work] = process.argv.slice(2).map((p) => path.resolve(p))
+import { openPack } from './open-pack.mjs'
+const [home, shipped, clip, work] = process.argv.slice(2).map((p) => path.resolve(p))
+const resources = openPack(shipped, path.join(work, 'app-resources'))
 const win = process.platform === 'win32'
 const bin = path.join(home, 'tools', 'bin')
 const python = path.join(home, 'python', 'venvs', 'helpers', win ? 'Scripts/python.exe' : 'bin/python3')
@@ -68,6 +70,45 @@ const picked = [...font.matchAll(/fontselect: \(Montserrat.*?\) -> ([^,]+)/g)].m
 console.log('caption font', picked)
 if (!picked.length || !picked.every((f) => /Montserrat/.test(f))) problems.push('captions are not in the picked font')
 fs.mkdirSync(path.join(work, 'frames'), { recursive: true })
+
+// a designed scene: the whole frame, with the speaker, a clip and captions in it, and what fills it from the web
+rf('look')
+rf('look', '--use', 'dark-glass')
+const film = rf('fetch-video', 'https://editwithchat.com/assets/media/look-bookshelf-talk.mp4', '--to', '3', '--later')
+rf('capture', 'https://editwithchat.com', '--out', 'assets/web/page.png')
+rf('capture', 'https://editwithchat.com', '--scroll', '2', '--out', 'assets/web/scroll.mp4')
+rf('find', 'rocket', 'launch', '--on', 'commons', '--limit', '3')
+rf('fetch-font', 'Inter Tight', '--weight', '700')
+const arrived = rf('jobs', '--wait', '90')
+if (!film || !arrived?.arrived?.length) problems.push('a background job never finished')
+if (rf('scene', 'init')) {
+  fs.writeFileSync(path.join(dir, 'work/scene/gen.py'), `from stage import *
+s = Stage(bg="#1040C0")
+s.font("Inter Tight", 700, file="assets/fonts/InterTight-700.ttf")
+s.css(".cap{font:700 60px 'Inter Tight';color:#fff}")
+s.speaker(0, x=60, y=1200, w=960, h=640, radius=30)
+s.video("assets/web/scroll.mp4", 0.5, 3, x=60, y=300, w=960, h=640)
+s.scene("t", 0, DUR, '<div id="t1" style="position:absolute;left:60px;top:80px;font:700 90px Inter Tight;color:#fff">తెలుగు Title</div>')
+s.pop("#t1", at("73 percent"))
+s.captions(y=1080)
+s.sfx("pop-soft", 0.5)
+s.build()
+`)
+  const snap = rf('scene', 'snap', '--at', '0.2,1.5')
+  if (snap?.problems?.length) problems.push(`scene: ${snap.problems.join('; ')}`)
+  if (snap) fs.copyFileSync(path.join(dir, snap.sheet), path.join(work, 'frames', 'scene.jpg'))
+  if (rf('scene', 'render') && rf('render', '--note', 'scene')) {
+    const [bg, face] = [colour(draft, 1.5, [0, 0.55, 0.04, 0.02]), colour(draft, 1.5, [0.3, 0.7, 0.4, 0.2])]
+    console.log('scene background', bg, 'speaker', face)
+    if (!(bg[2] > 150 && bg[0] < 60)) problems.push('the scene is not in the render')
+    if (Math.abs(face[2] - bg[2]) < 25 && Math.abs(face[0] - bg[0]) < 25) problems.push('the speaker is not in the scene')
+    rf('check')
+  }
+}
+fs.mkdirSync(path.join(dir, 'work/guide'), { recursive: true })
+fs.writeFileSync(path.join(dir, 'work/guide/index.html'), '<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:0}*{margin:0}.p{width:210mm;height:297mm;overflow:hidden}</style><section class="p"><h1>Guide తెలుగు</h1></section>')
+rf('guide', '--name', 'Test guide')
+if (!fs.existsSync(path.join(dir, 'exports/Test guide.pdf'))) problems.push('no guide')
 for (const t of [1.2, 2.3, 3.9]) ff('-y', '-v', 'error', '-ss', String(t), '-i', draft, '-frames:v', '1', '-vf', 'scale=360:-2', path.join(work, 'frames', `${t}.jpg`))
 console.log(problems.length ? 'GRAPHICS FAILED ' + problems.join(' | ') : 'GRAPHICS PASSED')
 process.exit(problems.length ? 1 : 0)

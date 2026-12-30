@@ -31,6 +31,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\EditWithChat" | Select-Object Name, Length
       - name: Run it on a bare PC
         shell: powershell
+        env: { EWC_PACK_KEY: '${{ secrets.EWC_PACK_KEY }}' }
         run: |
           & C:\Windows\System32\tar.exe --version
           Rename-Item 'C:\Program Files\Git' 'Git-hidden'
